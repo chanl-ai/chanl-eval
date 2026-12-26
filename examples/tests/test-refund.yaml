@@ -24,6 +24,9 @@ assertions:
 
   - type: tool_call
     expected: ["check_order"]
+    # Uncomment to require a recorded call. By default, a name in the reply
+    # counts when no calls are recorded. Neither mode checks the tool outcome.
+    # require_structured: true
     description: "Agent checks order before processing"
 
   - type: score

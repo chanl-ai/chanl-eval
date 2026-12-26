@@ -526,6 +526,63 @@ describe('tool_call assertion', () => {
     expect(result.passed).toBe(true);
   });
 
+  it('can require a recorded call even when the reply names the tool', () => {
+    const execution = makeExecution({
+      stepResults: [{ actualResponse: 'I used issue_refund.', toolCalls: [] }],
+    });
+    const [strict, legacy] = evaluateAssertions(
+      [
+        { type: 'tool_call', expected: ['issue_refund'], require_structured: true },
+        { type: 'tool_call', expected: ['issue_refund'] },
+      ],
+      execution,
+    );
+    expect(strict.passed).toBe(false);
+    expect(strict.actual).toBe('none');
+    expect(strict.reason).toContain('issue_refund');
+    expect(legacy.passed).toBe(true);
+  });
+
+  it('requires a nonempty tool name in structured mode', () => {
+    for (const expected of [[], [' ']]) {
+      const [result] = evaluateAssertions(
+        [{ type: 'tool_call', expected, require_structured: true }],
+        makeExecution(),
+      );
+      expect(result.passed).toBe(false);
+      expect(result.reason).toContain('expected');
+    }
+  });
+
+  it('accepts recorded names across step metadata and execution metrics', () => {
+    const [result] = evaluateAssertions(
+      [{ type: 'tool_call', expected: ['CHECK_ORDER', 'issue_refund'], require_structured: true }],
+      makeExecution({
+        stepResults: [{ metadata: { toolCalls: [{ name: 'check_order' }] } }],
+        metrics: { toolCalls: ['issue_refund'] },
+      }),
+    );
+    expect(result.passed).toBe(true);
+  });
+
+  it('never fills gaps in a partial tool list from the transcript', () => {
+    const execution = makeExecution({
+      stepResults: [{
+        actualResponse: 'I used check_order and issue_refund.',
+        toolCalls: [{ name: 'check_order' }],
+      }],
+    });
+    for (const require_structured of [true, false]) {
+      const [result] = evaluateAssertions(
+        [{ type: 'tool_call', expected: ['check_order', 'issue_refund'], require_structured }],
+        execution,
+      );
+      expect(result.passed).toBe(false);
+      expect(result.actual).toBe('check_order');
+      expect(result.reason).toContain('issue_refund');
+    }
+  });
+
   it('fails when no tools found anywhere', () => {
     const exec = makeExecution({
       stepResults: [
