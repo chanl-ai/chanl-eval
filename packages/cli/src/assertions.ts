@@ -30,6 +30,8 @@ export interface PromptAssertion {
 export interface ToolCallAssertion {
   type: 'tool_call';
   expected: string[];
+  /** Disable transcript matching when the adapter reports no calls. */
+  require_structured?: boolean;
   description?: string;
 }
 
@@ -119,8 +121,7 @@ export function extractAvgResponseTimeSecs(execution: any): number | null {
 }
 
 /**
- * Extract tool names mentioned in an execution.
- * Checks stepResults metadata and falls back to transcript keyword search.
+ * Extract recorded tool names from execution steps, metadata and metrics.
  */
 export function extractToolCalls(execution: any): string[] {
   const tools = new Set<string>();
@@ -299,9 +300,24 @@ function evaluateToolCall(
   const description = assertion.description || 'Tool call check';
   const actualTools = extractToolCalls(execution);
 
-  // If no tools found via structured data, fall back to transcript search
+  if (
+    assertion.require_structured &&
+    (!Array.isArray(assertion.expected) ||
+      assertion.expected.length === 0 ||
+      assertion.expected.some((name) => typeof name !== 'string' || !name.trim()))
+  ) {
+    return {
+      type: 'tool_call',
+      description,
+      passed: false,
+      actual: actualTools.join(', ') || 'none',
+      expected: 'One or more tool names',
+      reason: 'Structured tool_call requires a nonempty expected list of tool names.',
+    };
+  }
+
   let effectiveTools = actualTools;
-  if (actualTools.length === 0) {
+  if (actualTools.length === 0 && !assertion.require_structured) {
     const transcript = extractTranscriptText(execution).toLowerCase();
     effectiveTools = assertion.expected.filter((tool) =>
       transcript.includes(tool.toLowerCase()),
